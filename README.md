@@ -76,11 +76,12 @@ An attacker scanned the Meridian portal, read sensitive files through `config_vi
 
 ```kql
 MeridianAccess_CL
-| where isnotempty(EventTime_t)
-| where ClientIp_s == "10.1.134.57"
-| summarize FirstSeen=min(EventTime_t), Requests=count() by UserAgent_s
-| order by FirstSeen asc
+| where EventTime_t between (datetime(2026-02-06) .. datetime(2026-02-07))
+| project EventTime_t, ClientIp_s, HttpMethod_s, RequestUri_s, StatusCode_s, UserAgent_s 
+| where * has "10.1.134.57"
+|distinct UserAgent_s
 ```
+<img width="981" height="229" alt="image" src="https://github.com/user-attachments/assets/4305500b-dd81-47be-9888-a73c60084e88" />
 
 **Finding:** Nmap, curl, WhatWeb, then gobuster (18,454 requests).
 
@@ -90,13 +91,26 @@ MeridianAccess_CL
 
 ```kql
 MeridianAccess_CL
-| where isnotempty(EventTime_t)
-| where ClientIp_s == "10.1.134.57"
-| where RequestUri_s has "config_viewer"
-| where UserAgent_s !has "gobuster"
-| project EventTime_t, RequestUri_s, StatusCode_s
+| where EventTime_t between (datetime(2026-02-06) .. datetime(2026-02-07))
+| project EventTime_t, ClientIp_s, HttpMethod_s, RequestUri_s, StatusCode_s, UserAgent_s 
+| where RequestUri_s contains "config"
+| where * has "10.1.134.57"
 | order by EventTime_t asc
 ```
+```kql
+MeridianAccess_CL
+| where EventTime_t between (datetime(2026-02-06) .. datetime(2026-02-07))
+| project EventTime_t, ClientIp_s, HttpMethod_s, RequestUri_s, StatusCode_s, UserAgent_s 
+| where RequestUri_s contains "config"  and RequestUri_s has "file="
+| where * has "10.1.134.57"
+| order by EventTime_t asc
+```
+
+<img width="986" height="283" alt="image" src="https://github.com/user-attachments/assets/55a35f54-286c-43e3-ac1d-fea80f5acf48" />
+
+
+<img width="983" height="198" alt="image" src="https://github.com/user-attachments/assets/2f85e6de-2354-472d-b161-f946bbfd5549" />
+
 
 **Finding:** `config_viewer.php` was requested at 03:52:29, before the wordlist scan. Its `file` parameter later returned `/etc/passwd` (path traversal) and `database.conf`.
 
@@ -106,10 +120,12 @@ MeridianAccess_CL
 
 ```kql
 MeridianAuth_CL
-| where EventTime_t between (datetime(2026-02-06 04:08:00) .. datetime(2026-02-06 04:12:00))
-| where RawMessage_s has "Accepted password"
-| project EventTime_t, RawMessage_s
+|where EventTime_t between (datetime(2026-02-06 04:08:00) .. datetime(2026-02-07))
+|project EventTime_t, Hostname_s, ProcessName_s, Pid_s, RawMessage_s, SourceIP
+|sort by EventTime_t asc
 ```
+
+<img width="1232" height="331" alt="image" src="https://github.com/user-attachments/assets/2d7b51b8-d0b8-44b3-90e6-3f49ef40986c" />
 
 **Finding:** `svc_backup` logged in 57 seconds after `database.conf` was read, which points to password reuse.
 
@@ -121,10 +137,10 @@ MeridianAuth_CL
 
 ```kql
 MeridianAudit_CL
-| where Types_s has "EXECVE"
-| where Argv_s has "rootbash"
-| project EventTime_t, exe_s, Argv_s, auid_s, euid_s
+| where EventTime_t between (datetime(2026-02-06 04:08:00) .. datetime(2026-02-07))
 ```
+<img width="993" height="419" alt="image" src="https://github.com/user-attachments/assets/f2d6d24f-9eab-4f1f-9849-bbd7e6ddff3c" />
+
 
 **Finding:** `/tmp/rootbash -p`, a SUID copy of bash, ran with `euid=0`. The `-p` flag stops bash from dropping the elevated privileges.
 
@@ -134,8 +150,8 @@ MeridianAudit_CL
 
 ```kql
 MeridianSnapshot_CL
-| where isnotempty(ProcBeaconExeLink_s)
-| project ProcBeaconName_s, ProcBeaconPid_s, ProcBeaconExeLink_s, ProcBeaconUid_s
+|where EventTime_t between (datetime(2026-02-06) .. datetime(2026-02-07))
+|project ProcBeaconName_s, ProcBeaconExeLink_s, ProcBeaconUid_s, ProcBeaconPPid_s
 ```
 
 ```kql
@@ -144,6 +160,8 @@ MeridianDefender_CL
 | project EventTime_t, RawMessage_s
 | order by EventTime_t asc
 ```
+<img width="1001" height="259" alt="image" src="https://github.com/user-attachments/assets/a49da9d6-3988-4de0-b44b-bab6bf0e7974" />
+
 
 **Finding:** `/opt/meridian/scripts/health_check` ran with real UID 1001 and effective UID 0. The sweep reported it as a non-baseline file but had no rule to remove it.
 
@@ -153,10 +171,23 @@ MeridianDefender_CL
 
 ```kql
 MeridianDefender_CL
-| where EventCategory_s == "NETWORK"
+|where EventTime_t between (datetime(2026-02-02) .. datetime(2026-02-08))
+|where EventCategory_s contains "net"
+```
+
+```kql
+MeridianDefender_CL
+|where EventTime_t between (datetime(2026-02-02) .. datetime(2026-02-08))
+|where EventCategory_s contains "net"
 | where DestIp_s == "10.1.134.57"
 | summarize count() by DestPort_s
+| project DestPort_s, count_
 ```
+
+<img width="985" height="329" alt="image" src="https://github.com/user-attachments/assets/700f8c81-f341-45e8-a06f-2dc4e4bdca8f" />
+
+<img width="1003" height="228" alt="image" src="https://github.com/user-attachments/assets/66713a47-0c25-41de-acbf-ada19e2c4847" />
+
 
 **Finding:** 73 attempts to `10.1.134.57:43212` were blocked. The block did not stop the backdoor process.
 
@@ -166,10 +197,14 @@ MeridianDefender_CL
 
 ```kql
 MeridianDefender_CL
+|where EventTime_t between (datetime(2026-02-02) .. datetime(2026-02-08))
 | where EventCategory_s == "WEB"
 | where RawMessage_s has "export"
 | project EventTime_t, RawMessage_s
 ```
+
+<img width="1004" height="246" alt="image" src="https://github.com/user-attachments/assets/810b91f6-5ff8-4fa5-94b5-44e2272a4814" />
+
 
 **Finding:** a patient data export from the attacker's IP.
 
@@ -178,8 +213,13 @@ MeridianDefender_CL
 ## Phase 08: Response and Containment
 
 **Objective:** identify what was still live.
+```kql
+MeridianSnapshot_CL
+|where EventTime_t between (datetime(2026-02-06) .. datetime(2026-02-07))
+```
+<img width="992" height="432" alt="image" src="https://github.com/user-attachments/assets/04678829-85d5-4f69-aea7-cf90627dbc1b" />
 
-**Finding:** `health_check` (PID 267155). Responders still need to preserve evidence, kill the process and quarantine the file.
+**Finding:** `health_check` (PID 267155). Responders still need to preserve evidence, manually kill the process and quarantine the file.
 
 ---
 
